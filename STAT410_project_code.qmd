@@ -1,0 +1,768 @@
+---
+title: "410_project_7"
+author: "Calvin Tan"
+format: html
+---
+
+Note: AI was used in part to implement the Monte Carlo simulation and correct mistakes throughout.
+
+# Dependencies
+
+```{r}
+library(deSolve)
+```
+
+# Setup
+
+## Population building
+
+```{r}
+set.seed(410)
+
+#Initial Values
+Sinit<-990
+Iinit<-10
+Rinit<-0
+
+#Infection rate
+beta<-0.000009
+
+#Recovery rate
+alpha<-0.001
+
+#Total Time is 1460 (days) (4 years); leaving out extra points for train-test later, time permitting
+# end=1460
+end=1460
+
+# Function structured using https://cran.r-project.org/web/packages/deSolve/refman/deSolve.html
+# Based on Kermack-McKendrick model
+
+Lorenz <- function(t, state, parameters) {
+  with(as.list(c(state, parameters)), {
+    dX <-  -beta * X * Y
+    dY <-  (beta * X * Y) - (alpha * Y)
+    dZ <- alpha * Y
+    list(c(dX, dY, dZ))
+  })
+}
+
+parameters <- c(alpha, beta)
+state      <- c(X = Sinit, Y = Iinit, Z = Rinit)
+times      <- seq(0, end, by = 1)
+
+out <- ode(y = state, times = times, func = Lorenz, parms = parameters)
+df  <- as.data.frame(out)
+
+# Visualize population change over time
+
+# Figure 1: S, I and R overlaid on one plot
+matplot(df$time, df[, c("X", "Y", "Z")], type = "l", lty = c(1, 2, 4), lwd = 2,
+        col = c("#1f77b4", "#d62728", "#2ca02c"),
+        xlab = "Day", ylab = "Number of people")
+abline(v = c(360, 720, 1080), lty = 3, col = "grey")   # strata boundaries
+abline(v = 1440, lty = 2)                              # sampling uses days 1-1440
+legend("left", legend = c("S (susceptible)", "I (infected)", "R (recovered)"),
+       col = c("#1f77b4", "#d62728", "#2ca02c"), lty = c(1, 2, 4), lwd = 2, bty = "n")
+```
+
+## Population values, fixed
+
+```{r}
+
+df <- as.data.frame(out)
+
+Spop <- df[2:1441, 2]
+Ipop <- df[2:1441, 3]
+Rpop <- df[2:1441, 4]
+
+test_S <- df[1442:1461, 2]
+test_I <- df[1442:1461, 3]
+test_R <- df[1442:1461, 4]
+
+Sbar_pop<-mean(Spop)
+Ibar_pop<-mean(Ipop)
+Rbar_pop<-mean(Rpop)
+
+Svar<-var(Spop)
+Ivar<-var(Ipop)
+Rvar<-var(Rpop)
+
+```
+
+# Control and inference parameters
+
+```{r}
+conf <- 0.95
+z <- 1.96
+N <- length(Spop)
+
+target_cv <- 0.05
+
+# margin[1]=S, margin[2]=I, margin[3]=R
+margin <- z * target_cv * c(Sbar_pop, Ibar_pop, Rbar_pop)  
+```
+
+## Calculate sample size
+
+Code adapted from STAT 410 labs.
+
+### SRSWOR size
+
+```{r}
+
+srswor_size <- function(S2, N, moe, conf = 0.95) {
+z <- qnorm(1 - (1 - conf) / 2)
+n0 <- (z^2 * S2) / moe^2
+ceiling(n0 / (1 + n0 / N))
+}
+```
+
+### SRSWR size
+
+```{r}
+srswr_size<-function(N, margin, z, S2) {
+  ceiling(S2*(N-1)/(N*(margin/z)^2))
+}
+```
+
+### Systematic size
+
+```{r}
+
+```
+
+### Stratified: Proportional allocation size
+
+```{r}
+#Note: W_h and s2_h are vectors containing the corresponding values of weights and stratum variances for S, I, and R
+
+# strat_prop_size<-function(N, margin, z, W_h,s2_h) {
+#   ceiling(
+#     1/(((margin/z)^2/sum(W_h*s2_h))+1/N)
+#     )
+# }
+```
+
+
+
+
+
+## Final size calculation, need? or compare with CV at end?
+
+```{r}
+
+# S_sample_size_lst<-vector()
+# I_sample_size_lst<-vector()
+# R_sample_size_lst<-vector()
+# 
+# S_sample_size_lst[1]<-srswor_size(Svar,N,margin,conf)
+# S_sample_size_lst[2]<-srswr_size(N, margin, z, Svar)
+# # S_sample_size_lst[3]<-
+# 
+# I_sample_size_lst[1]<-srswor_size(Ivar,N,margin,conf)
+# I_sample_size_lst[2]<-srswr_size(N, margin, z, Ivar)
+# 
+# R_sample_size_lst[1]<-srswor_size(Rvar,N,margin,conf)
+# R_sample_size_lst[2]<-srswr_size(N, margin, z, Rvar)
+
+
+# sample_size<-max(S_sample_size_lst,I_sample_size_lst,R_sample_size_lst)
+
+```
+
+
+
+
+
+# Sampling methods
+
+## SRSWOR
+
+```{r}
+
+#Have it sample from train data, predict n test data
+
+
+# N<-length(as.data.frame(out)[,1])
+# margin<-10
+# z<-1.96
+# S2<-Svar
+
+# sizecalc(N,margin,z,Svar)
+
+n_S <- srswor_size(Svar, N, margin[1], conf)
+n_I <- srswor_size(Ivar, N, margin[2], conf)
+n_R <- srswor_size(Rvar, N, margin[3], conf)
+
+Sset<-sample(Spop,size = n_S, replace = FALSE)
+# Ssamp_train<-Spop[set == 1,]
+# Ssamp_test<-Spop[set == 2,]
+
+Iset<-sample(Ipop,size = n_I, replace = FALSE)
+# Isamp_train<-Ipop[set == 1,]
+# Isamp_test<-Ipop[set == 2,]
+
+Rset<-sample(Rpop,size = n_R, replace = FALSE)
+# Rsamp_train<-Rpop[set == 1,]
+# Rsamp_test<-Rpop[set == 2,]
+
+# srswor_size(Svar,N,margin,conf)
+
+ybar_S <- mean(Sset)                     
+ybar_I<-mean(Iset)  
+ybar_R<-mean(Rset)  
+
+se_S <- sqrt((var(Sset)/n_S)*(1-n_S/N))
+se_I <- sqrt((var(Iset)/n_I)*(1-n_I/N))
+se_R <- sqrt((var(Rset)/n_R)*(1-n_R/N))
+
+ci_S <- ybar_S + c(-1, 1) * qnorm(0.975) * se_S
+ci_I <- ybar_I + c(-1, 1) * qnorm(0.975) * se_I
+ci_R <- ybar_R + c(-1, 1) * qnorm(0.975) * se_R
+
+
+
+ybar_S; var(Sset); se_S; ci_S
+ybar_I; var(Iset); se_I; ci_I
+ybar_R; var(Rset); se_R; ci_R
+
+
+```
+
+## SRSWR, unrealistic
+
+```{r}
+
+
+
+Sset2 <- sample(Spop, size = srswr_size(N, margin[1], z, Svar), replace = TRUE)
+
+Iset2 <- sample(Ipop, size = srswr_size(N, margin[2], z, Ivar), replace = TRUE)
+
+Rset2 <- sample(Rpop, size = srswr_size(N, margin[3], z, Rvar), replace = TRUE)
+
+n_S2 <- length(Sset2)
+n_I2 <- length(Iset2)
+n_R2 <- length(Rset2)
+
+# Ssamp_train<-Spop[set == 1,]
+# Ssamp_test<-Spop[set == 2,]
+# 
+# Isamp_train<-Ipop[set == 1,]
+# Isamp_test<-Ipop[set == 2,]
+# 
+# Rsamp_train<-Rpop[set == 1,]
+# Rsamp_test<-Rpop[set == 2,]
+
+ybar_S <- mean(Sset2)                     
+ybar_I<-mean(Iset2)  
+ybar_R<-mean(Rset2)  
+
+se_S <- sqrt(var(Sset2)/n_S2)
+se_I <- sqrt(var(Iset2)/n_I2)
+se_R <- sqrt(var(Rset2)/n_R2)
+
+ci_S <- ybar_S + c(-1, 1) * qnorm(0.975) * se_S
+ci_I <- ybar_I + c(-1, 1) * qnorm(0.975) * se_I
+ci_R <- ybar_R + c(-1, 1) * qnorm(0.975) * se_R
+
+
+
+ybar_S; var(Sset2); se_S; ci_S
+ybar_I; var(Iset2); se_I; ci_I
+ybar_R; var(Rset2); se_R; ci_R
+
+```
+
+## Systematic
+
+```{r}
+#Let n=30 (common CLT choice)
+n<-30
+
+k<-floor(N/n)
+
+r<-sample(seq(k),size=1)
+
+
+# ss<-seq(r, N, by=k)
+# ss<-list()
+
+  
+pops<-list(Spop,Ipop,Rpop)
+
+y_sys_all <- c()
+V_sys_all <- c()
+
+ci_up_sys<-c()
+ci_lo_sys<-c()
+
+for (category in seq_along(pops)){
+  
+  # y_samp;y_sys
+  
+  #CHECK!
+  # S2<-var(pops[[category]])
+  
+  # ss1<-seq(1, 40, by=5)
+  # ss2<-seq(2, 40, by=5)
+  # ss3<-seq(3, 40, by=5)
+  # ss4<-seq(4, 40, by=5)
+  # ss5<-seq(5, 40, by=5)
+  
+  y_samp<-c()
+  si2<-c()
+
+  
+  #Move k up for purpose of selection
+  ss<-c(seq(r,N, by=k))
+    
+  y_sys<-mean(pops[[category]][ss])
+  # si2[i]<-var(ss)/n * (1 - n/N)
+
+  
+  
+  # y_sys<-y_samp[r]
+  
+  
+  V_sys<-var(pops[[category]][ss])/n * (1 - n/N)
+  
+  # s2wys
+  
+  
+  # V_ysys<-((N-1)/N*S2)-((k*(n-1))/N)*s2wys
+  
+  # srs_samp<-sample(y_pop,n,replace=FALSE)
+  # Vsrs<-(1-n/N)*var(srs_samp)/n
+  
+  y_sys_all[category] <- y_sys
+  V_sys_all[category] <- V_sys
+  
+  ci_up_sys[category] <- y_sys +  qnorm(0.975) * sqrt(V_sys)
+  ci_lo_sys[category] <- y_sys -  qnorm(0.975) * sqrt(V_sys)
+}
+
+y_sys_all; V_sys_all; ci_lo_sys; ci_up_sys
+
+```
+
+
+```{r}
+
+#| echo: FALSE
+
+
+systematic_mean <- function(y, r, k) {
+N <- length(y)
+idx <- seq(r, N, by = k)
+mean(y[idx])
+}
+
+# The exact variance of ybar_sys, by enumerating all k possible samples
+# (only sensible for small N -- for large N/k you’d simulate instead)
+var_sys_exact <- function(y, n) {
+N <- length(y); k <- N / n
+means <- sapply(1:k, function(r) systematic_mean(y, r, k))
+mean((means - mean(y))^2)
+}
+
+var_srs_formula <- function(y, n) {
+3
+N <- length(y); S2 <- var(y)
+(S2 / n) * (1 - n / N)
+}
+```
+
+```{r}
+# k=N/sample_size
+
+# var_sys_exact(Spop, n)
+# var_srs_formula(pop_shuffled, n)
+
+# r<-sample(seq(k),size=1)
+# 
+# systematic_mean(Spop, r ,k)
+```
+
+## Stratified
+
+Stratify by "years" of 360 days to coordinate w/systemic k
+```{r}
+Spop_1<-Spop[1:360]
+Spop_2<-Spop[361:720]
+Spop_3<-Spop[721:1080]
+Spop_4<-Spop[1081:1440]
+
+Ipop_1<-Ipop[1:360]
+Ipop_2<-Ipop[361:720]
+Ipop_3<-Ipop[721:1080]
+Ipop_4<-Ipop[1081:1440]
+
+Rpop_1<-Rpop[1:360]
+Rpop_2<-Rpop[361:720]
+Rpop_3<-Rpop[721:1080]
+Rpop_4<-Rpop[1081:1440]
+```
+
+### Proportional
+
+```{r}
+pop <- list(Spop_1, Spop_2, Spop_3, Spop_4,
+            Ipop_1, Ipop_2, Ipop_3, Ipop_4,
+            Rpop_1, Rpop_2, Rpop_3, Rpop_4)
+
+N_h <- matrix(360, nrow = 3, ncol = 4)
+W_h <- N_h / N
+S2  <- matrix(NA, 3, 4)         
+n_h <- matrix(NA, 3, 4)
+ybar_h <- matrix(NA, 3, 4)
+s2_h   <- matrix(NA, 3, 4)
+
+ybar_st <- c()
+V_hat <- c()
+se <- c()
+ci_lo <- c()
+ci_up <- c()
+
+for (category in 1:3) {
+
+  # population variance of each stratum, for the allocation only
+  for (year in 1:4) {
+    S2[category, year] <- var(pop[[(category - 1) * 4 + year]])
+  }
+
+  # n and n_h for this variable
+  n_prop <- sum(W_h[category, ] * S2[category, ]) /
+          ((margin[category] / z)^2 + sum(W_h[category, ] * S2[category, ]) /
+             N)
+
+  for (year in 1:4) {
+    
+    n_h[category, year] <- ceiling(n_prop * W_h[category, year])
+    
+    # var() needs at least 2
+    if (n_h[category, year] < 10) {
+      n_h[category, year] <- 10  
+    }
+    
+    if (n_h[category, year] > 360) {
+      n_h[category, year] <- 360
+    }
+
+    # draw the sample and use the SAMPLE mean and variance
+    y <- sample(pop[[(category - 1) * 4 + year]], n_h[category, year], replace = FALSE)
+    
+    ybar_h[category, year] <- mean(y)
+    s2_h[category, year]   <- var(y)
+  }
+
+  # combine the four strata into one estimate for this variable
+  ybar_st[category] <- sum(W_h[category, ] * ybar_h[category, ])
+  V_hat[category]   <- sum(W_h[category, ]^2 * (1 - n_h[category, ] / N_h[category, ]) * s2_h[category, ] / n_h[category, ])
+  se[category]      <- sqrt(V_hat[category])
+  ci_lo[category]   <- ybar_st[category] - qnorm(0.975) * se[category]
+  ci_up[category]   <- ybar_st[category] + qnorm(0.975) * se[category]
+}
+
+n_h; ybar_st; V_hat; se; ci_lo; ci_up
+
+```
+
+### Neyman
+
+```{r}
+n_h_ney    <- matrix(NA, 3, 4)
+ybar_h_ney <- matrix(NA, 3, 4)
+s2_h_ney   <- matrix(NA, 3, 4)
+
+ybar_st_ney <- c()
+V_hat_ney   <- c()
+se_ney      <- c()
+ci_lo_ney   <- c()
+ci_up_ney   <- c()
+
+for (category in 1:3) {
+
+  n_ney <- sum(W_h[category, ] * sqrt(S2[category, ]))^2 /
+         ((margin[category] / z)^2 + sum(W_h[category, ] * S2[category, ]) / N)
+
+  for (year in 1:4) {
+
+    n_h_ney[category, year] <- ceiling(n_ney * W_h[category, year] * sqrt(S2[category, year]) / sum(W_h[category, ] * sqrt(S2[category, ])))
+
+    if (n_h_ney[category, year] < 10) {
+      n_h_ney[category, year] <- 10
+    }
+    
+    if (n_h_ney[category, year] > 360) {
+      n_h_ney[category, year] <- 360
+    }
+
+    y <- sample(pop[[(category - 1) * 4 + year]], n_h_ney[category, year], replace = FALSE)
+
+    ybar_h_ney[category, year] <- mean(y)
+    s2_h_ney[category, year]   <- var(y)
+  }
+
+  ybar_st_ney[category] <- sum(W_h[category, ] * ybar_h_ney[category, ])
+  
+  V_hat_ney[category]   <- sum(W_h[category, ]^2 * (1 - n_h_ney[category, ] / N_h[category, ]) * s2_h_ney[category, ] / n_h_ney[category, ])
+  
+  se_ney[category]      <- sqrt(V_hat_ney[category])
+  
+  ci_lo_ney[category]   <- ybar_st_ney[category] - qnorm(0.975) * se_ney[category]
+  ci_up_ney[category]   <- ybar_st_ney[category] + qnorm(0.975) * se_ney[category]
+}
+
+n_h_ney; ybar_st_ney; V_hat_ney; se_ney; ci_lo_ney; ci_up_ney
+
+```
+
+## Functions for Monte Carlo
+
+```{r}
+srswor_est <- function(y, n) {
+  s  <- sample(y, n, replace = FALSE)
+  se <- sqrt(var(s) / n * (1 - n / N))
+  c(mean(s), mean(s) - z * se, mean(s) + z * se)
+}
+
+srswr_est <- function(y, n) {
+  s  <- sample(y, n, replace = TRUE)
+  se <- sqrt(var(s) / n)
+  c(mean(s), mean(s) - z * se, mean(s) + z * se)
+}
+
+sys_est <- function(y, n) {
+  k  <- N / n
+  r  <- sample(k, 1)
+  s  <- y[seq(r, N, by = k)]
+  se <- sqrt(var(s) / n * (1 - n / N))
+  c(mean(s), mean(s) - z * se, mean(s) + z * se)
+}
+
+# v = variable (1=S, 2=I, 3=R); nh = 3 x 4 matrix of stratum sample sizes
+strat_est <- function(v, nh) {
+  yb <- c()
+  s2 <- c()
+  
+  for (h in 1:4) {
+    s     <- sample(pop[[(v - 1) * 4 + h]], nh[v, h], replace = FALSE)
+    yb[h] <- mean(s)
+    s2[h] <- var(s)
+  }
+  m  <- sum(W_h[v, ] * yb)
+  se <- sqrt(sum(W_h[v, ]^2 * (1 - nh[v, ] / N_h[v, ]) * s2 / nh[v, ]))
+  c(m, m - z * se, m + z * se)
+}
+```
+
+## Monte Carlo loop
+
+```{r}
+set.seed(410)
+
+B <- 10000
+
+pops_mc <- list(Spop, Ipop, Rpop)
+truth   <- c(Sbar_pop, Ibar_pop, Rbar_pop)
+
+n_wor <- c(srswor_size(Svar, N, margin[1], conf),
+           srswor_size(Ivar, N, margin[2], conf),
+           srswor_size(Rvar, N, margin[3], conf))
+
+n_wr  <- c(srswr_size(N, margin[1], z, Svar),
+           srswr_size(N, margin[2], z, Ivar),
+           srswr_size(N, margin[3], z, Rvar))
+
+# must divide N = 1440
+n_sys <- 120
+
+est <- array(NA, dim = c(B, 5, 3))
+lo  <- array(NA, dim = c(B, 5, 3))
+hi  <- array(NA, dim = c(B, 5, 3))
+
+for (b in 1:B) {
+  for (v in 1:3) {
+    y <- pops_mc[[v]]
+
+    method_out <- srswor_est(y, n_wor[v])
+    est[b,1,v] <- method_out[1]
+    lo[b,1,v]  <- method_out[2]
+    hi[b,1,v]  <- method_out[3]
+
+    method_out <- srswr_est(y, n_wr[v])
+    est[b,2,v] <- method_out[1]
+    lo[b,2,v]  <- method_out[2]
+    hi[b,2,v]  <- method_out[3]
+
+    method_out <- sys_est(y, n_sys)
+    est[b,3,v] <- method_out[1]
+    lo[b,3,v]  <- method_out[2]
+    hi[b,3,v]  <- method_out[3]
+
+    method_out <- strat_est(v, n_h)
+    est[b,4,v] <- method_out[1]
+    lo[b,4,v]  <- method_out[2]
+    hi[b,4,v]  <- method_out[3]
+
+    method_out <- strat_est(v, n_h_ney)
+    est[b,5,v] <- method_out[1]
+    lo[b,5,v]  <- method_out[2]
+    hi[b,5,v]  <- method_out[3]
+  }
+}
+
+method_names <- c("SRSWOR", "SRSWR", "Systematic", "Strat-Prop", "Strat-Neyman")
+var_names    <- c("S", "I", "R")
+
+results <- data.frame()
+for (v in 1:3) {
+  y   <- pops_mc[[v]]
+  S2v <- var(y)
+
+  # systematic: enumerate all k possible samples for the exact variance
+  k_s   <- N / n_sys
+  means <- c()
+  vhats <- c()
+  for (r in 1:k_s) {
+    idx      <- seq(r, N, by = k_s)
+    means[r] <- mean(y[idx])
+    vhats[r] <- var(y[idx]) / n_sys * (1 - n_sys / N)
+  }
+
+  # theoretical variance of the estimator, by method
+  theo_var <- c(
+    (1 - n_wor[v] / N) * S2v / n_wor[v],                                       # SRSWOR
+    S2v * (N - 1) / N / n_wr[v],                                               # SRSWR
+    mean((means - mean(y))^2),                                                 # systematic (exact)
+    sum(W_h[v, ]^2 * (1 - n_h[v, ] / N_h[v, ]) * S2[v, ] / n_h[v, ]),          # strat prop
+    sum(W_h[v, ]^2 * (1 - n_h_ney[v, ] / N_h[v, ]) * S2[v, ] / n_h_ney[v, ])   # strat Neyman
+  )
+
+  # theoretical bias (systematic: mean over all k starts minus truth, which is 0)
+  theo_bias <- c(0, 0, mean(means) - mean(y), 0, 0)
+
+  # expected value of the estimated variance (differs from theo_var only for systematic)
+  theo_var_hat <- c(theo_var[1], theo_var[2], mean(vhats), theo_var[4], theo_var[5])
+
+  n_tot <- c(n_wor[v], n_wr[v], n_sys, sum(n_h[v, ]), sum(n_h_ney[v, ]))
+
+  for (m in 1:5) {
+    se_hat <- (hi[, m, v] - lo[, m, v]) / (2 * z)
+    results <- rbind(results, data.frame(
+      variable    = var_names[v],
+      method      = method_names[m],
+      n           = n_tot[m],
+      bias        = mean(est[, m, v]) - truth[v],
+      theo_bias   = theo_bias[m],
+      bias_z      = (mean(est[, m, v]) - truth[v]) / sqrt(theo_var[m] / B),
+      emp_var     = var(est[, m, v]),
+      theo_var    = theo_var[m],
+      var_ratio   = var(est[, m, v]) / theo_var[m],
+      cv_true     = sd(est[, m, v]) / truth[v],
+      theo_cv     = sqrt(theo_var[m]) / truth[v],
+      cv_est      = mean(se_hat) / truth[v],
+      theo_cv_est = sqrt(theo_var_hat[m]) / truth[v],
+      coverage    = mean(lo[, m, v] <= truth[v] & truth[v] <= hi[, m, v]),
+      avg_width   = mean(hi[, m, v] - lo[, m, v]),
+      srs_var_same_n = (1 - n_tot[m] / N) * S2v / n_tot[m],         # SRSWOR variance at the same n
+      deff        = theo_var[m] / ((1 - n_tot[m] / N) * S2v / n_tot[m])   # design effect
+    ))
+  }
+}
+results
+
+# Table 2: bias and variance, simulation against theory
+tab2 <- results[, c("variable", "method", "n", "bias", "bias_z", "emp_var", "theo_var", "var_ratio")]
+
+# Table 3: CV, coverage and interval width
+tab3 <- results[, c("variable", "method", "n", "cv_true", "theo_cv", "cv_est", "theo_cv_est", "coverage", "avg_width")]
+
+# Table 4: design effect = theoretical variance / SRSWOR variance at the same n
+tab4 <- results[, c("variable", "method", "n", "theo_var", "srs_var_same_n", "deff")]
+tab4$efficiency <- 1 / tab4$deff
+
+# round to 3 significant digits (n is left as is)
+round_tab <- function(d) {
+  num <- sapply(d, is.numeric) & names(d) != "n"
+  d[num] <- lapply(d[num], signif, 3)
+  d
+}
+
+knitr::kable(round_tab(tab2), caption = "Table 2. Bias and variance: simulation against theory.")
+knitr::kable(round_tab(tab3), caption = "Table 3. CV, coverage and mean interval width.")
+knitr::kable(round_tab(tab4), caption = "Table 4. Design effects relative to SRSWOR at the same n.")
+```
+
+## Comparison with Time Series analysis
+```{r}
+library("TSA")
+
+```
+
+```{r}
+triangle=function(EACF, ar =i,ma=j,col='blue'){
+  ncol = dim(EACF$eacf)[2]
+  nrow = dim(EACF$eacf)[1]
+  x = rep(1:ncol,nrow)
+  y = rep(nrow:1,rep(ncol,nrow))
+  plot(x,y,xlim=c(0,ncol),ylim=c(0,nrow),xaxt = 'n',yaxt='n',type='n')
+  points(x-0.5,y-0.5,pch=c(t(EACF$symbol)))
+  lines(c(ma-0.5,ncol),c(nrow -ar,nrow - ar),col=col)
+  lines(c(ma-0.5,nrow+ma-0.5-ar),c(nrow-ar,0),col=col)
+}
+```
+
+```{r}
+par(mfrow = c(3, 2))
+for (v in 1:3) {
+  y <- pops[[v]]            # Spop, Ipop, Rpop
+  acf(y,  lag.max = 60, main = paste(var_names[v], "raw ACF"))
+  acf(diff(y, differences = 2), lag.max = 60, main = paste(var_names[v], "d=2 ACF"))
+}
+
+par(mfrow = c(3, 2))
+for (v in 1:3) {
+  y <- pops[[v]]
+  acf(diff(y, differences = 2),  lag.max = 60, main = paste(var_names[v], "d=2 ACF"))
+  pacf(diff(y, differences = 2), lag.max = 60, main = paste(var_names[v], "d=2 PACF"))
+}
+```
+
+```{r}
+# y <- scale(pops[[v]])[, 1]
+# acf(y)
+
+# EACF = eacf(y)
+# triangle(EACF,ar=1,ma=1)
+
+# for (v in 1:3) {
+#   y  <- scale(pops[[v]])[, 1]
+#   dy <- diff(y, differences = 2)
+#   cat("EACF for", var_names[v], "\n")
+#   print(eacf(dy))
+# }
+
+
+tests <- list(test_S, test_I, test_R)
+arima_rmse <- c()
+
+for (v in 1:3) {
+  mu <- mean(pops[[v]]); s <- sd(pops[[v]])
+  y  <- (pops[[v]] - mu) / s
+
+  best <- NULL; best_aic <- Inf
+  for (p in 0:2) for (q in 0:2) {
+    fit <- try(arima(y, order = c(p, 2, q)), silent = TRUE)
+    if (!inherits(fit, "try-error") && fit$aic < best_aic) {
+      best <- fit; best_aic <- fit$aic
+    }
+  }
+  pred <- predict(best, n.ahead = 20)$pred * s + mu
+  arima_rmse[v] <- sqrt(mean((pred - tests[[v]])^2))
+}
+names(arima_rmse) <- var_names
+arima_rmse
+```
+
